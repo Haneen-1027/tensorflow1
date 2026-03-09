@@ -592,5 +592,153 @@ class NodeInputsCompilerTest(tf.test.TestCase, parameterized.TestCase):
       node_inputs_compiler.compile_node_inputs(ctx, c2, r2)
 
 
+class PipelineRunTagsPredicateTest(tf.test.TestCase):
+
+  def testBuildTagPredicate(self):
+    result = node_inputs_compiler._build_tag_predicate('prod')
+    expected = text_format.Parse(
+        """
+        value_comparator {
+          property_name: "__tag_prod__"
+          target_value {
+            field_value {
+              bool_value: true
+            }
+          }
+          op: EQ
+          is_custom_property: true
+        }
+        """,
+        pipeline_pb2.PropertyPredicate(),
+    )
+    self.assertProtoEquals(expected, result)
+
+  def testCompilePipelineRunTagsPredicateSingleTag(self):
+    result = node_inputs_compiler._compile_pipeline_run_tags_predicate(['prod'])
+    # Single tag: no binary operator wrapper, just the value comparator.
+    self.assertEqual(result.WhichOneof('operator'), 'value_comparator')
+    self.assertEqual(result.value_comparator.property_name, '__tag_prod__')
+    self.assertTrue(result.value_comparator.target_value.field_value.bool_value)
+    self.assertEqual(
+        result.value_comparator.op,
+        pipeline_pb2.PropertyPredicate.ValueComparator.Op.EQ,
+    )
+    self.assertTrue(result.value_comparator.is_custom_property)
+
+  def testCompilePipelineRunTagsPredicateTwoTags(self):
+    result = node_inputs_compiler._compile_pipeline_run_tags_predicate(
+        ['prod', 'v1']
+    )
+    expected = text_format.Parse(
+        """
+        binary_logical_operator {
+          op: AND
+          lhs {
+            value_comparator {
+              property_name: "__tag_prod__"
+              target_value { field_value { bool_value: true } }
+              op: EQ
+              is_custom_property: true
+            }
+          }
+          rhs {
+            value_comparator {
+              property_name: "__tag_v1__"
+              target_value { field_value { bool_value: true } }
+              op: EQ
+              is_custom_property: true
+            }
+          }
+        }
+        """,
+        pipeline_pb2.PropertyPredicate(),
+    )
+    self.assertProtoEquals(expected, result)
+
+  def testCompilePipelineRunTagsPredicateThreeTags(self):
+    result = node_inputs_compiler._compile_pipeline_run_tags_predicate(
+        ['a', 'b', 'c']
+    )
+    # Three tags: ((a AND b) AND c) — left-folded.
+    self.assertEqual(result.WhichOneof('operator'), 'binary_logical_operator')
+    outer = result.binary_logical_operator
+    self.assertEqual(
+        outer.op,
+        pipeline_pb2.PropertyPredicate.BinaryLogicalOperator.LogicalOp.AND,
+    )
+    self.assertEqual(outer.rhs.value_comparator.property_name, '__tag_c__')
+    # lhs is itself an AND of a and b.
+    self.assertEqual(
+        outer.lhs.WhichOneof('operator'), 'binary_logical_operator'
+    )
+    inner = outer.lhs.binary_logical_operator
+    self.assertEqual(
+        inner.op,
+        pipeline_pb2.PropertyPredicate.BinaryLogicalOperator.LogicalOp.AND,
+    )
+    self.assertEqual(inner.lhs.value_comparator.property_name, '__tag_a__')
+    self.assertEqual(inner.rhs.value_comparator.property_name, '__tag_b__')
+
+  def testCompileExternalPipelineChannelWithTags(self):
+    external_channel = channel_types.ExternalPipelineChannel(
+        artifact_type=DummyArtifact,
+        owner='owner',
+        pipeline_name='producer-pipeline',
+        producer_component_id='producer-comp',
+        output_key='out',
+        pipeline_run_tags=['prod', 'v1'],
+    )
+    consumer = DummyNode('Consumer', inputs={'x': external_channel})
+    p = pipeline.Pipeline(
+        pipeline_name='consumer-pipeline', components=[consumer]
+    )
+    ctx = compiler_context.PipelineContext(p)
+    result = pipeline_pb2.NodeInputs()
+    node_inputs_compiler.compile_node_inputs(ctx, consumer, result)
+
+    self.assertLen(result.inputs['x'].channels, 1)
+    channel_pb = result.inputs['x'].channels[0]
+
+    # Should have exactly 3 context queries: pipeline, node, pipeline_run.
+    self.assertLen(channel_pb.context_queries, 3)
+
+    # Last one is the pipeline_run context with tag property_predicate.
+    run_ctx = channel_pb.context_queries[2]
+    self.assertEqual(run_ctx.type.name, 'pipeline_run')
+    # Tag-filtered runs have no specific name; only a property_predicate.
+    self.assertFalse(run_ctx.name.HasField('field_value'))
+    self.assertTrue(run_ctx.HasField('property_predicate'))
+    self.assertEqual(
+        run_ctx.property_predicate.WhichOneof('operator'),
+        'binary_logical_operator',
+    )
+    self.assertEqual(
+        run_ctx.property_predicate.binary_logical_operator.op,
+        pipeline_pb2.PropertyPredicate.BinaryLogicalOperator.LogicalOp.AND,
+    )
+
+  def testCompileExternalPipelineChannelWithoutTagsOrRunId(self):
+    external_channel = channel_types.ExternalPipelineChannel(
+        artifact_type=DummyArtifact,
+        owner='owner',
+        pipeline_name='producer-pipeline',
+        producer_component_id='producer-comp',
+        output_key='out',
+    )
+    consumer = DummyNode('Consumer', inputs={'x': external_channel})
+    p = pipeline.Pipeline(
+        pipeline_name='consumer-pipeline', components=[consumer]
+    )
+    ctx = compiler_context.PipelineContext(p)
+    result = pipeline_pb2.NodeInputs()
+    node_inputs_compiler.compile_node_inputs(ctx, consumer, result)
+
+    channel_pb = result.inputs['x'].channels[0]
+    # Only pipeline + node contexts; no pipeline_run context.
+    self.assertLen(channel_pb.context_queries, 2)
+    for ctx_query in channel_pb.context_queries:
+      self.assertNotEqual(ctx_query.type.name, 'pipeline_run')
+
+
 if __name__ == '__main__':
   tf.test.main()

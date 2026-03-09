@@ -156,6 +156,49 @@ class ChannelUtilsTest(absltest.TestCase):
           str1.future()[0].value + ph.execution_invocation().pipeline_run_id
       )
 
+  def testExternalPipelineArtifactQueryWithTags(self):
+    ch = channel_utils.external_pipeline_artifact_query(
+        artifact_type=_MyArtifact,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+        pipeline_run_tags=['prod', 'v1'],
+    )
+    self.assertIsInstance(ch, channel.ExternalPipelineChannel)
+    self.assertEqual(ch.owner, 'owner')
+    self.assertEqual(ch.pipeline_name, 'pipeline')
+    self.assertEqual(ch.producer_component_id, 'comp')
+    self.assertEqual(ch.output_key, 'out')
+    self.assertEqual(ch.pipeline_run_id, '')
+    self.assertEqual(ch.pipeline_run_tags, ('prod', 'v1'))
+
+  def testExternalPipelineArtifactQueryRejectsBothRunIdAndTags(self):
+    with self.assertRaisesRegex(
+        ValueError, 'pipeline_run_id and pipeline_run_tags cannot be used'
+    ):
+      channel_utils.external_pipeline_artifact_query(
+          artifact_type=_MyArtifact,
+          owner='owner',
+          pipeline_name='pipeline',
+          producer_component_id='comp',
+          output_key='out',
+          pipeline_run_id='run-123',
+          pipeline_run_tags=['prod'],
+      )
+
+  def testExternalPipelineArtifactQueryWithRunIdOnly(self):
+    ch = channel_utils.external_pipeline_artifact_query(
+        artifact_type=_MyArtifact,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+        pipeline_run_id='run-123',
+    )
+    self.assertEqual(ch.pipeline_run_id, 'run-123')
+    self.assertEqual(ch.pipeline_run_tags, ())
+
 
 if __name__ == '__main__':
   absltest.main()

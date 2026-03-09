@@ -224,6 +224,8 @@ def implicit_channel_key(channel: types.BaseChannel):
       implicit_key = f"_{channel.producer_component_id}.{channel.output_key}.{channel.owner}.{channel.pipeline_name}"
       if channel.pipeline_run_id:
         return implicit_key + "." + channel.pipeline_run_id
+      elif channel.pipeline_run_tags:
+        return implicit_key + "." + ".".join(channel.pipeline_run_tags)
       else:
         return implicit_key
     raise ValueError(

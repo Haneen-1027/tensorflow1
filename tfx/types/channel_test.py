@@ -206,5 +206,69 @@ class ChannelTest(tf.test.TestCase):
     self.assertFalse(required_output_channel.is_async)
 
 
+class ExternalPipelineChannelTest(tf.test.TestCase):
+
+  def testPipelineRunTagsStoredAsTuple(self):
+    ch = channel.ExternalPipelineChannel(
+        artifact_type=_MyType,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+        pipeline_run_tags=['prod', 'v1'],
+    )
+    self.assertEqual(ch.pipeline_run_tags, ('prod', 'v1'))
+    self.assertEqual(ch.pipeline_run_id, '')
+
+  def testPipelineRunTagsDefaultEmpty(self):
+    ch = channel.ExternalPipelineChannel(
+        artifact_type=_MyType,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+    )
+    self.assertEqual(ch.pipeline_run_tags, ())
+    self.assertEqual(ch.pipeline_run_id, '')
+
+  def testPipelineRunIdAndTagsMutuallyExclusive(self):
+    with self.assertRaisesRegex(
+        ValueError, 'pipeline_run_id and pipeline_run_tags cannot be used'
+    ):
+      channel.ExternalPipelineChannel(
+          artifact_type=_MyType,
+          owner='owner',
+          pipeline_name='pipeline',
+          producer_component_id='comp',
+          output_key='out',
+          pipeline_run_id='run-123',
+          pipeline_run_tags=['prod'],
+      )
+
+  def testPipelineRunIdWithEmptyTagsAllowed(self):
+    ch = channel.ExternalPipelineChannel(
+        artifact_type=_MyType,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+        pipeline_run_id='run-123',
+        pipeline_run_tags=[],
+    )
+    self.assertEqual(ch.pipeline_run_id, 'run-123')
+    self.assertEqual(ch.pipeline_run_tags, ())
+
+  def testReprContainsTags(self):
+    ch = channel.ExternalPipelineChannel(
+        artifact_type=_MyType,
+        owner='owner',
+        pipeline_name='pipeline',
+        producer_component_id='comp',
+        output_key='out',
+        pipeline_run_tags=['prod'],
+    )
+    self.assertIn("pipeline_run_tags=('prod',)", repr(ch))
+
+
 if __name__ == '__main__':
   tf.test.main()

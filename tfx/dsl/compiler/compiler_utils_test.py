@@ -185,6 +185,34 @@ class CompilerUtilsTest(tf.test.TestCase):
         compiler_utils.implicit_channel_key(external_pipeline_channel),
     )
 
+    external_pipeline_channel_with_run_id = external_pipeline_artifact_query(
+        artifact_type=standard_artifacts.Model,
+        owner="owner",
+        pipeline_name="pipeline_name",
+        producer_component_id="trainer",
+        output_key="model",
+        pipeline_run_id="run-123",
+    )
+    self.assertEqual(
+        "_trainer.model.owner.pipeline_name.run-123",
+        compiler_utils.implicit_channel_key(
+            external_pipeline_channel_with_run_id
+        ),
+    )
+
+    external_pipeline_channel_with_tags = external_pipeline_artifact_query(
+        artifact_type=standard_artifacts.Model,
+        owner="owner",
+        pipeline_name="pipeline_name",
+        producer_component_id="trainer",
+        output_key="model",
+        pipeline_run_tags=["prod", "v1"],
+    )
+    self.assertEqual(
+        "_trainer.model.owner.pipeline_name.prod.v1",
+        compiler_utils.implicit_channel_key(external_pipeline_channel_with_tags),
+    )
+
   def testBuildChannelToKeyFn(self):
     model = types.Channel(
         type=standard_artifacts.Model,
