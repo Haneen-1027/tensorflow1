@@ -145,6 +145,34 @@ def _compile_channel_pb_contexts(
     ctx.name.CopyFrom(context_value)
 
 
+def _build_tag_predicate(tag: str) -> pipeline_pb2.PropertyPredicate:
+  """Builds a PropertyPredicate that matches an MLMD tag custom property."""
+  predicate = pipeline_pb2.PropertyPredicate()
+  comparator = predicate.value_comparator
+  comparator.property_name = f'__tag_{tag}__'
+  comparator.target_value.field_value.bool_value = True
+  comparator.op = pipeline_pb2.PropertyPredicate.ValueComparator.Op.EQ
+  comparator.is_custom_property = True
+  return predicate
+
+
+def _compile_pipeline_run_tags_predicate(
+    tags: Iterable[str],
+) -> pipeline_pb2.PropertyPredicate:
+  """Combines tag predicates with AND into a single PropertyPredicate."""
+  tag_predicates = [_build_tag_predicate(tag) for tag in tags]
+  result = tag_predicates[0]
+  for tag_predicate in tag_predicates[1:]:
+    combined = pipeline_pb2.PropertyPredicate()
+    combined.binary_logical_operator.op = (
+        pipeline_pb2.PropertyPredicate.BinaryLogicalOperator.LogicalOp.AND
+    )
+    combined.binary_logical_operator.lhs.CopyFrom(result)
+    combined.binary_logical_operator.rhs.CopyFrom(tag_predicate)
+    result = combined
+  return result
+
+
 def _compile_channel_pb(
     artifact_type: Type[types.Artifact],
     pipeline_name: str,
@@ -247,6 +275,13 @@ def _compile_input_spec(
               _get_tfx_value(channel.pipeline_run_id),
           )],
           result_input_channel,
+      )
+
+    if channel.pipeline_run_tags:
+      context_query = result_input_channel.context_queries.add()
+      context_query.type.name = constants.PIPELINE_RUN_CONTEXT_TYPE_NAME
+      context_query.property_predicate.CopyFrom(
+          _compile_pipeline_run_tags_predicate(channel.pipeline_run_tags)
       )
 
     if pipeline_ctx.pipeline.platform_config:

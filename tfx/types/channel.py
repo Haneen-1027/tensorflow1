@@ -722,6 +722,7 @@ class ExternalPipelineChannel(BaseChannel):
       producer_component_id: str,
       output_key: str,
       pipeline_run_id: str = '',
+      pipeline_run_tags: Sequence[str] = (),
   ):
     """Initialization of ExternalPipelineChannel.
 
@@ -733,13 +734,26 @@ class ExternalPipelineChannel(BaseChannel):
       output_key: The output key when producer component produces the artifacts
         in this Channel.
       pipeline_run_id: (Optional) Pipeline run id the artifacts belong to.
+      pipeline_run_tags: (Optional) A list of tags used to filter pipeline
+        runs. Only artifacts from runs that match ALL of the given tags will
+        be returned. Cannot be used together with pipeline_run_id.
+
+    Raises:
+      ValueError: If both pipeline_run_id and pipeline_run_tags are provided.
     """
+    if pipeline_run_id and pipeline_run_tags:
+      raise ValueError(
+          'pipeline_run_id and pipeline_run_tags cannot be used together. '
+          'Please specify only one of them.'
+      )
+
     super().__init__(type=artifact_type)
     self.owner = owner
     self.pipeline_name = pipeline_name
     self.producer_component_id = producer_component_id
     self.output_key = output_key
     self.pipeline_run_id = pipeline_run_id
+    self.pipeline_run_tags = tuple(pipeline_run_tags)
 
   def get_data_dependent_node_ids(self) -> Set[str]:
     return set()
@@ -751,7 +765,8 @@ class ExternalPipelineChannel(BaseChannel):
         f'pipeline_name={self.pipeline_name}, '
         f'producer_component_id={self.producer_component_id}, '
         f'output_key={self.output_key}, '
-        f'pipeline_run_id={self.pipeline_run_id})'
+        f'pipeline_run_id={self.pipeline_run_id}, '
+        f'pipeline_run_tags={self.pipeline_run_tags})'
     )
 
 

@@ -149,6 +149,7 @@ def external_pipeline_artifact_query(
     producer_component_id: str,
     output_key: str,
     pipeline_run_id: str = '',
+    pipeline_run_tags: Sequence[str] = (),
 ) -> channel.ExternalPipelineChannel:
   """Helper function to construct a query to get artifacts from an external pipeline.
 
@@ -160,15 +161,25 @@ def external_pipeline_artifact_query(
     output_key: The output key when producer component produces the artifacts in
       this Channel.
     pipeline_run_id: (Optional) Pipeline run id the artifacts belong to.
+    pipeline_run_tags: (Optional) A list of tags used to filter pipeline runs.
+      Only artifacts from runs that match ALL of the given tags will be
+      returned. Cannot be used together with pipeline_run_id.
 
   Returns:
     channel.ExternalPipelineChannel instance.
 
   Raises:
-    ValueError, if owner or pipeline_name is missing.
+    ValueError: If owner or pipeline_name is missing, or if both
+      pipeline_run_id and pipeline_run_tags are provided.
   """
   if not owner or not pipeline_name:
     raise ValueError('owner or pipeline_name is missing.')
+
+  if pipeline_run_id and pipeline_run_tags:
+    raise ValueError(
+        'pipeline_run_id and pipeline_run_tags cannot be used together. '
+        'Please specify only one of them.'
+    )
 
   return channel.ExternalPipelineChannel(
       artifact_type=artifact_type,
@@ -177,6 +188,7 @@ def external_pipeline_artifact_query(
       producer_component_id=producer_component_id,
       output_key=output_key,
       pipeline_run_id=pipeline_run_id,
+      pipeline_run_tags=pipeline_run_tags,
   )
 
 
